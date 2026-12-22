@@ -36,14 +36,13 @@ if (strpos($membercore_plugin_slug, 'membercore') !== 0) {
 
 // Fetch the repo variables that list the plugins to release.
 $command = 'gh api --paginate ' . escapeshellarg("repos/caseproof/$membercore_plugin_slug/actions/variables")
-    . ' --jq ' . escapeshellarg('.variables[] | {name, value} | tojson') . ' 2>&1';
+    . ' --jq ' . escapeshellarg('.variables[] | {name, value} | tojson');
 
 exec($command, $gh_output, $result);
 
 if ($result !== 0) {
     echo "Failed to fetch the variables of the $membercore_plugin_slug repo.\n";
     echo "Make sure you are authenticated with the GitHub CLI (gh auth login).\n";
-    echo implode("\n", $gh_output) . "\n";
     exit(1);
 }
 
@@ -52,9 +51,12 @@ $variables = [];
 foreach ($gh_output as $line) {
     $variable = json_decode($line, true);
 
-    if (isset($variable['name'], $variable['value'])) {
-        $variables[$variable['name']] = $variable['value'];
+    if (!isset($variable['name'], $variable['value'])) {
+        echo "Failed to read the variables of the $membercore_plugin_slug repo. Unexpected output: $line\n";
+        exit(1);
     }
+
+    $variables[$variable['name']] = $variable['value'];
 }
 
 // MEMBERCORE_DEPS lists the plugins built from this one. RELEASE_WITH is
@@ -64,8 +66,9 @@ $plugins = [$membercore_plugin_slug];
 
 foreach (['MEMBERCORE_DEPS' => true, 'RELEASE_WITH' => false] as $name => $required) {
     if (!isset($variables[$name])) {
+        echo "The $membercore_plugin_slug repo has no $name variable.\n";
+
         if ($required) {
-            echo "The $membercore_plugin_slug repo has no $name variable.\n";
             exit(1);
         }
 
@@ -74,12 +77,19 @@ foreach (['MEMBERCORE_DEPS' => true, 'RELEASE_WITH' => false] as $name => $requi
 
     $slugs = json_decode($variables[$name], true);
 
-    if (!is_array($slugs) || ($required && empty($slugs)) || $slugs !== array_filter($slugs, 'is_string')) {
+    if (!is_array($slugs) || ($required && empty($slugs))) {
         echo "Failed to parse $name variable. Expected a JSON array of plugin slugs, got: {$variables[$name]}\n";
         exit(1);
     }
 
-    $plugins = array_merge($plugins, array_values($slugs));
+    foreach ($slugs as $slug) {
+        if (!is_string($slug) || !preg_match('/^[a-z0-9][a-z0-9-]*$/D', $slug)) {
+            echo "The $name variable has an invalid plugin slug: " . json_encode($slug) . "\n";
+            exit(1);
+        }
+
+        $plugins[] = $slug;
+    }
 }
 
 $plugins = array_values(array_unique($plugins));
