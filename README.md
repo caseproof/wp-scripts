@@ -145,6 +145,15 @@ And (if you have a mothership project associated with this git repo)
 ./script/deploy 1.1.1b7
 ```
 
+### Releasing several plugins together (`mcdeployall`)
+
+`mcdeployall` releases the plugin it runs from, then runs `mcdevdeploy` with the same version in each plugin named by that plugin's GitHub repository variables. Both variables hold a JSON array of plugin slugs, such as `["my-plugin", "my-plugin-lite"]`:
+
+- `MEMBERCORE_DEPS` (required): the plugins built from this one. The same variable starts their builds.
+- `RELEASE_WITH` (optional): plugins released with this one but built another way.
+
+A plugin named in both is released once. Every plugin is checked before the first one is released.
+
 ### Releasing to wordpress.org (`WP_SCRIPT_WPORG_ONLY`)
 
 `mcdeployall` and `mcdevdeploy` deploy every release to Mothership. A plugin hosted on wordpress.org, deployed by a workflow that runs when a version tag is pushed, opts out in its `wp-script-config.php`:
