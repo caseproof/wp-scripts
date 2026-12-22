@@ -34,23 +34,55 @@ if (strpos($membercore_plugin_slug, 'membercore') !== 0) {
     exit(1);
 }
 
-// Fetch the dependent plugin slugs from the MEMBERCORE_DEPS repo variable.
-$gh_output = shell_exec('gh api repos/caseproof/' . escapeshellarg($membercore_plugin_slug) . '/actions/variables/MEMBERCORE_DEPS --jq .value 2>&1');
+// Fetch the repo variables that list the plugins to release.
+$command = 'gh api --paginate ' . escapeshellarg("repos/caseproof/$membercore_plugin_slug/actions/variables")
+    . ' --jq ' . escapeshellarg('.variables[] | {name, value} | tojson') . ' 2>&1';
 
-if ($gh_output === null || trim($gh_output) === '') {
-    echo "Failed to fetch MEMBERCORE_DEPS variable from the $membercore_plugin_slug repo.\n";
+exec($command, $gh_output, $result);
+
+if ($result !== 0) {
+    echo "Failed to fetch the variables of the $membercore_plugin_slug repo.\n";
     echo "Make sure you are authenticated with the GitHub CLI (gh auth login).\n";
+    echo implode("\n", $gh_output) . "\n";
     exit(1);
 }
 
-$deps = json_decode(trim($gh_output), true);
+$variables = [];
 
-if (!is_array($deps) || empty($deps)) {
-    echo "Failed to parse MEMBERCORE_DEPS variable. Expected a JSON array, got: $gh_output\n";
-    exit(1);
+foreach ($gh_output as $line) {
+    $variable = json_decode($line, true);
+
+    if (isset($variable['name'], $variable['value'])) {
+        $variables[$variable['name']] = $variable['value'];
+    }
 }
 
-$plugins = array_merge([$membercore_plugin_slug], $deps);
+// MEMBERCORE_DEPS lists the plugins built from this one. RELEASE_WITH is
+// optional and lists plugins that are released with this one but built another
+// way. A plugin named in both is released once.
+$plugins = [$membercore_plugin_slug];
+
+foreach (['MEMBERCORE_DEPS' => true, 'RELEASE_WITH' => false] as $name => $required) {
+    if (!isset($variables[$name])) {
+        if ($required) {
+            echo "The $membercore_plugin_slug repo has no $name variable.\n";
+            exit(1);
+        }
+
+        continue;
+    }
+
+    $slugs = json_decode($variables[$name], true);
+
+    if (!is_array($slugs) || ($required && empty($slugs)) || $slugs !== array_filter($slugs, 'is_string')) {
+        echo "Failed to parse $name variable. Expected a JSON array of plugin slugs, got: {$variables[$name]}\n";
+        exit(1);
+    }
+
+    $plugins = array_merge($plugins, array_values($slugs));
+}
+
+$plugins = array_values(array_unique($plugins));
 
 $project_ids = [];
 
@@ -148,6 +180,8 @@ foreach($plugins as $plugin) {
 
     $project_ids[] = $matches[1];
 }
+
+echo "\nReleasing version $version of: " . implode(', ', $plugins) . "\n";
 
 foreach ($plugins as $plugin) {
     chdir($plugins_dir . '/' . $plugin);
