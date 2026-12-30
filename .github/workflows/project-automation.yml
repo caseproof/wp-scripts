@@ -1,0 +1,38 @@
+###
+#
+# This workflow file is deployed into this repository via the "Sync Project Automation Organization File" workflow
+#
+# Direct edits to this file are at risk of being overwritten by the next sync. All edits should be made
+# to the source file.
+#
+# @see Sync workflow {@link https://github.com/caseproof/org-admin/blob/main/.github/workflows/workflow-project-automation-sync.yml}
+# @see Workflow template {@link https://github.com/caseproof/org-admin/blob/main/.github/templates/workflow/project-automation.yml}
+#
+###
+name: Project Automation
+
+on:
+  issues:
+    types:
+      - opened
+      - reopened
+
+jobs:
+  project-automation:
+    name: Run Project Automation
+    runs-on: runs-on=${{ github.run_id }}/runner=2cpu-linux-x64
+    steps:
+      # SHA-pinned: runs-on/action's "v2" is a moving branch, not a tag.
+      - uses: runs-on/action@46910bf61b41721b0579f237e186afb35477007a # v2.3.0
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Run Project Automation Action
+        uses: caseproof/org-admin/.github/actions/project-automation@main
+        with:
+          issue: ${{ github.event.issue.number }}
+          teams_config: ${{ vars.TEAMS_CONFIG_PATH }}
+          # Only the two secrets src/index.js actually reads, rather than every
+          # secret each consuming repo happens to have. toJson() per value, not
+          # raw interpolation -- the PEM key contains literal newlines.
+          secrets: '{"CSPF_REPO_READ_PAT": ${{ toJson(secrets.CSPF_REPO_READ_PAT) }}, "CSPF_PROJECT_AUTOMATION_APP_PKEY": ${{ toJson(secrets.CSPF_PROJECT_AUTOMATION_APP_PKEY) }}}'
+          vars: ${{ toJson(vars) }}
